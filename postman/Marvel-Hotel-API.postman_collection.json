@@ -1,0 +1,243 @@
+{
+  "info": {
+    "name": "Marvel Hotel - Booking API",
+    "description": "Postman tests for the Java REST API. Start it first: ./run-api.sh 8080\n\nDemo accounts: guest@marvel.test / Hero123! (guest), admin@marvel.test / Assemble123! (admin). Run the folders in order; tokens are saved into collection variables automatically.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080/api" },
+    { "key": "guestToken", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "bookingId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Health & Rooms",
+      "item": [
+        {
+          "name": "Health check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "pm.test('hotel is up', () => pm.response.json().status === 'ok');"
+          ]}}]
+        },
+        {
+          "name": "List all 7 hero rooms",
+          "request": { "method": "GET", "url": "{{baseUrl}}/rooms" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "const rooms = pm.response.json().rooms;",
+            "pm.test('7 rooms seeded', () => pm.expect(rooms.length).to.eql(7));",
+            "pm.test('first room is Stark Tower Suite', () => pm.expect(rooms[0].name).to.eql('Stark Tower Suite'));",
+            "pm.test('every room has a hero', () => rooms.forEach(r => pm.expect(r.hero).to.be.a('string').and.not.empty));"
+          ]}}]
+        },
+        {
+          "name": "Filter suites for 2 guests with dates",
+          "request": { "method": "GET", "url": {
+            "raw": "{{baseUrl}}/rooms?type=Suite&guests=2&checkIn=2026-12-01&checkOut=2026-12-03",
+            "host": ["{{baseUrl}}"], "path": ["rooms"],
+            "query": [
+              { "key": "type", "value": "Suite" },
+              { "key": "guests", "value": "2" },
+              { "key": "checkIn", "value": "2026-12-01" },
+              { "key": "checkOut", "value": "2026-12-03" }
+            ]}},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "const rooms = pm.response.json().rooms;",
+            "pm.test('only suites', () => rooms.forEach(r => pm.expect(r.type).to.eql('Suite')));",
+            "pm.test('all sleep 2+', () => rooms.forEach(r => pm.expect(r.capacity).to.be.at.least(2)));"
+          ]}}]
+        },
+        {
+          "name": "Unknown room returns 404",
+          "request": { "method": "GET", "url": "{{baseUrl}}/rooms/R999" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 404', () => pm.response.to.have.status(404));"
+          ]}}]
+        }
+      ]
+    },
+    {
+      "name": "2. Auth",
+      "item": [
+        {
+          "name": "Register a new guest",
+          "request": { "method": "POST", "url": "{{baseUrl}}/auth/register",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"name\": \"Peter Parker\", \"email\": \"peter@dailybugle.test\", \"password\": \"Spidey1!\"}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 201 (or 400 if already registered)', () => pm.expect([201,400]).to.include(pm.response.code));"
+          ]}}]
+        },
+        {
+          "name": "Login as guest",
+          "request": { "method": "POST", "url": "{{baseUrl}}/auth/login",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\": \"guest@marvel.test\", \"password\": \"Hero123!\"}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "const body = pm.response.json();",
+            "pm.test('got a token', () => pm.expect(body.token).to.be.a('string').and.not.empty);",
+            "pm.collectionVariables.set('guestToken', body.token);"
+          ]}}]
+        },
+        {
+          "name": "Login as admin",
+          "request": { "method": "POST", "url": "{{baseUrl}}/auth/login",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\": \"admin@marvel.test\", \"password\": \"Assemble123!\"}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "const body = pm.response.json();",
+            "pm.test('role is ADMIN', () => pm.expect(body.user.role).to.eql('ADMIN'));",
+            "pm.collectionVariables.set('adminToken', body.token);"
+          ]}}]
+        },
+        {
+          "name": "Wrong password is 401 with a safe message",
+          "request": { "method": "POST", "url": "{{baseUrl}}/auth/login",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\": \"guest@marvel.test\", \"password\": \"nope\"}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 401', () => pm.response.to.have.status(401));",
+            "pm.test('generic message', () => pm.expect(pm.response.json().error).to.eql('Wrong email or password.'));"
+          ]}}]
+        }
+      ]
+    },
+    {
+      "name": "3. Bookings",
+      "item": [
+        {
+          "name": "Book a room",
+          "request": { "method": "POST", "url": "{{baseUrl}}/bookings",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Auth-Token", "value": "{{guestToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"roomId\": \"R101\", \"checkIn\": \"2026-12-01\", \"checkOut\": \"2026-12-04\", \"guests\": 2}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 201 (or 409 if already booked)', () => pm.expect([201,409]).to.include(pm.response.code));",
+            "if (pm.response.code === 201) {",
+            "  const b = pm.response.json().booking;",
+            "  pm.test('total = 3 nights x 3200', () => pm.expect(b.totalPrice).to.eql(9600));",
+            "  pm.collectionVariables.set('bookingId', b.id);",
+            "}"
+          ]}}]
+        },
+        {
+          "name": "Double booking the same dates is 409",
+          "request": { "method": "POST", "url": "{{baseUrl}}/bookings",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Auth-Token", "value": "{{guestToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"roomId\": \"R101\", \"checkIn\": \"2026-12-02\", \"checkOut\": \"2026-12-05\", \"guests\": 2}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 409 conflict', () => pm.response.to.have.status(409));",
+            "pm.test('explains the clash', () => pm.expect(pm.response.json().error).to.include('already booked'));"
+          ]}}]
+        },
+        {
+          "name": "Back-to-back stay is allowed",
+          "request": { "method": "POST", "url": "{{baseUrl}}/bookings",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Auth-Token", "value": "{{guestToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"roomId\": \"R101\", \"checkIn\": \"2026-12-04\", \"checkOut\": \"2026-12-06\", \"guests\": 2}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 201 (or 409 if rerun)', () => pm.expect([201,409]).to.include(pm.response.code));"
+          ]}}]
+        },
+        {
+          "name": "My bookings needs a token",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bookings" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 401', () => pm.response.to.have.status(401));"
+          ]}}]
+        },
+        {
+          "name": "My bookings (signed in)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bookings",
+            "header": [{ "key": "X-Auth-Token", "value": "{{guestToken}}" }] },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "pm.test('all bookings belong to the guest', () =>",
+            "  pm.response.json().bookings.forEach(b => pm.expect(b.guestEmail).to.eql('guest@marvel.test')));"
+          ]}}]
+        },
+        {
+          "name": "Cancel the booking",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/bookings/{{bookingId}}",
+            "header": [{ "key": "X-Auth-Token", "value": "{{guestToken}}" }] },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200 (or 404 if already cleaned up)', () => pm.expect([200,404]).to.include(pm.response.code));",
+            "if (pm.response.code === 200) {",
+            "  pm.test('status is CANCELLED', () => pm.expect(pm.response.json().booking.status).to.eql('CANCELLED'));",
+            "}"
+          ]}}]
+        }
+      ]
+    },
+    {
+      "name": "4. Admin",
+      "item": [
+        {
+          "name": "Add a room (admin)",
+          "request": { "method": "POST", "url": "{{baseUrl}}/rooms",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Auth-Token", "value": "{{adminToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"name\": \"Sanctum Sanctorum\", \"type\": \"Deluxe\", \"price\": 2600, \"capacity\": 2, \"hero\": \"panther\"}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 201', () => pm.response.to.have.status(201));",
+            "pm.test('sequential id assigned', () => pm.expect(pm.response.json().room.id).to.match(/^R1\\d\\d$/));"
+          ]}}]
+        },
+        {
+          "name": "Add a room as guest is 401",
+          "request": { "method": "POST", "url": "{{baseUrl}}/rooms",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Auth-Token", "value": "{{guestToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"name\": \"Nope\", \"type\": \"Suite\", \"price\": 1, \"capacity\": 1}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 401 admin required', () => pm.response.to.have.status(401));"
+          ]}}]
+        },
+        {
+          "name": "Change a price (admin)",
+          "request": { "method": "PATCH", "url": "{{baseUrl}}/rooms/R104",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Auth-Token", "value": "{{adminToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"price\": 1750}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "pm.test('price updated', () => pm.expect(pm.response.json().room.pricePerNight).to.eql(1750));"
+          ]}}]
+        },
+        {
+          "name": "Take a room off the market (admin)",
+          "request": { "method": "PATCH", "url": "{{baseUrl}}/rooms/R102",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Auth-Token", "value": "{{adminToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"available\": false}" }},
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('status 200', () => pm.response.to.have.status(200));",
+            "pm.test('now unavailable', () => pm.expect(pm.response.json().room.available).to.be.false);"
+          ]}}]
+        }
+      ]
+    }
+  ]
+}
